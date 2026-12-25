@@ -5,34 +5,49 @@ const DEFAULT_URL = 'https://wdkijwdwjastiehlomqj.supabase.co';
 const DEFAULT_ANON_KEY = 'sb_publishable_0Blcv8X4lq3pPT5AAXkSgA_bIjCaIoP';
 const DEFAULT_SERVICE_ROLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indka2lqd2R3amFzdGllaGxvbXFqIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5NDE4NzQ2MiwiZXhwIjoyMTA5NzYzNDYyfQ.V-b-KFCcDv9yiya2VklF5Jqic7oneITjC2Pjik3ZIac';
 
-// Environment variables dynamically read for 100% turnkey deployment
-const supabaseUrl = (
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  process.env.VITE_SUPABASE_URL ||
-  process.env.SUPABASE_URL ||
-  DEFAULT_URL
-).trim();
-
-const supabaseAnonKey = (
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  DEFAULT_ANON_KEY
-).trim();
-
-const supabaseServiceKey = (
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_SERVICE_KEY ||
-  DEFAULT_SERVICE_ROLE_KEY
-).trim();
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn(
-    '⚠️ [ServerSupabase] Supabase environment variables are missing! ' +
-    'Please set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY in .env or .env.local.'
-  );
+function pickRealValue(candidates: Array<string | undefined>, fallback: string): string {
+  for (const val of candidates) {
+    const trimmed = (val || '').trim();
+    if (
+      trimmed &&
+      !trimmed.includes('your-project') &&
+      !trimmed.includes('your-anon-key') &&
+      !trimmed.includes('your-service-role-key') &&
+      !trimmed.includes('placeholder')
+    ) {
+      return trimmed;
+    }
+  }
+  return fallback;
 }
+
+// Environment variables dynamically read for 100% turnkey deployment
+const supabaseUrl = pickRealValue(
+  [
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL,
+    process.env.SUPABASE_URL,
+  ],
+  DEFAULT_URL
+);
+
+const supabaseAnonKey = pickRealValue(
+  [
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.SUPABASE_ANON_KEY,
+  ],
+  DEFAULT_ANON_KEY
+);
+
+const supabaseServiceKey = pickRealValue(
+  [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.VITE_SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SUPABASE_SERVICE_KEY,
+  ],
+  DEFAULT_SERVICE_ROLE_KEY
+);
 
 // Server client for backend database operations
 export const serverAdminSupabase = createClient(

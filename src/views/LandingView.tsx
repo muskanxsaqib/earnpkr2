@@ -93,7 +93,12 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
     BRAND_ICON_PRESETS[0];
   const isCustomImg = branding.site_icon_preset === 'custom_image';
 
-  const [plans, setPlans] = useState<any[]>([]);
+  const [plans, setPlans] = useState<any[]>(() => {
+    const metaMap = parsePlansMetaJson('{}');
+    return fallbackPlans.map((p: any, idx: number) =>
+      mergePlanWithMeta(p, idx, metaMap, 50, 250)
+    );
+  });
   const [referralBonus, setReferralBonus] = useState<number>(50);
   const [minWithdraw, setMinWithdraw] = useState<number>(100);
   const [freeRewardDays, setFreeRewardDays] = useState<number>(1);
@@ -213,7 +218,7 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
     },
     {
       q: 'EasyPaisa aur JazzCash mein withdrawal ki limit kya hai?',
-      a: `Minimum withdrawal sirf Rs. ${minWithdraw} hai. Aap किसी bhi waqt apni rakam EasyPaisa ya JazzCash account mein withdraw kar sakte hain.`,
+      a: `Minimum withdrawal sirf Rs. ${minWithdraw} hai. Aap kisi bhi waqt apni rakam EasyPaisa ya JazzCash account mein withdraw kar sakte hain.`,
     },
   ];
 
@@ -701,28 +706,28 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
 
                               {/* Desktop Quick Summary Strip (Hidden on narrow mobile 2-col to keep cards sleek) */}
                               <div className="hidden sm:block px-4 pt-3.5">
-                                <div className="grid grid-cols-3 bg-slate-50 rounded-2xl py-2 px-2 border border-slate-200/70 text-center">
-                                  <div>
+                                <div className="grid grid-cols-3 bg-slate-50 rounded-2xl py-2 px-1.5 border border-slate-200/70 text-center">
+                                  <div className="min-w-0 px-0.5">
                                     <p className="text-[9px] uppercase text-slate-400 font-extrabold tracking-wider">
                                       Invest
                                     </p>
-                                    <p className="font-black text-xs text-slate-800 mt-0.5">
+                                    <p className="font-black text-xs text-slate-800 mt-0.5 whitespace-nowrap">
                                       {format(plan.investAmount)}
                                     </p>
                                   </div>
-                                  <div className="border-x border-slate-200/80">
+                                  <div className="min-w-0 px-0.5 border-x border-slate-200/80">
                                     <p className="text-[9px] uppercase text-slate-400 font-extrabold tracking-wider">
                                       Daily
                                     </p>
-                                    <p className="font-black text-xs text-emerald-600 mt-0.5">
+                                    <p className="font-black text-xs text-emerald-600 mt-0.5 whitespace-nowrap">
                                       {format(plan.dailyReturn)}
                                     </p>
                                   </div>
-                                  <div>
+                                  <div className="min-w-0 px-0.5">
                                     <p className="text-[9px] uppercase text-slate-400 font-extrabold tracking-wider">
                                       Total
                                     </p>
-                                    <p className="font-black text-xs text-indigo-600 mt-0.5">
+                                    <p className="font-black text-xs text-indigo-600 mt-0.5 whitespace-nowrap">
                                       {format(totalUserReward)}
                                     </p>
                                   </div>
@@ -793,6 +798,24 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                       })}
                     </AnimatePresence>
                   </motion.div>
+
+                  {filteredPlans.length === 0 && (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-8 text-center shadow-xs">
+                      <p className="text-sm sm:text-base font-black text-slate-800">
+                        Is category mein koi package available nahi hai
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Tamam active earning plans dekhne ke liye filter reset karein.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPlanFilter('all')}
+                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <span>View All ({plans.length}) Plans</span>
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
 

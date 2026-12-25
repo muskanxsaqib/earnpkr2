@@ -1,17 +1,22 @@
 /** @type {import('next').NextConfig} */
-const resolvedSupabaseUrl = (
+const isPlaceholder = (v) =>
+  !v || v.includes('your-project') || v.includes('your-anon-key') || v.includes('placeholder');
+
+const urlCandidate = (
   process.env.NEXT_PUBLIC_SUPABASE_URL ||
   process.env.VITE_SUPABASE_URL ||
   process.env.SUPABASE_URL ||
   ''
 ).trim();
+const resolvedSupabaseUrl = isPlaceholder(urlCandidate) ? '' : urlCandidate;
 
-const resolvedSupabaseAnonKey = (
+const anonCandidate = (
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
   process.env.SUPABASE_ANON_KEY ||
   ''
 ).trim();
+const resolvedSupabaseAnonKey = isPlaceholder(anonCandidate) ? '' : anonCandidate;
 
 const nextConfig = {
   reactStrictMode: false,

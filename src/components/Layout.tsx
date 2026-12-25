@@ -110,13 +110,13 @@ export function Layout({ children, activeTab, onTabChange }: LayoutProps) {
           <div className="space-y-6">
             {/* Brand Logo Header with Desktop Refresh Button */}
             <div
-              className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
+              className={`p-3 rounded-2xl border space-y-2.5 ${
                 isDarkTheme
                   ? 'bg-slate-900/80 border-white/10'
                   : 'bg-white/80 border-white/90 shadow-xs'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div 
                   suppressHydrationWarning
                   className={`w-10 h-10 rounded-xl overflow-hidden shadow-md shadow-emerald-500/15 shrink-0 border border-white/20 flex items-center justify-center bg-gradient-to-br ${activePreset.gradient}`}
@@ -134,7 +134,7 @@ export function Layout({ children, activeTab, onTabChange }: LayoutProps) {
                     renderBrandPresetIcon(branding.site_icon_preset, 20, 'text-white drop-shadow-sm')
                   )}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h2
                     className={`text-sm font-black tracking-tight leading-tight uppercase truncate ${
                       isDarkTheme ? 'text-white' : 'text-slate-900'
@@ -154,8 +154,8 @@ export function Layout({ children, activeTab, onTabChange }: LayoutProps) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <CurrencySwitcherTrigger />
+              <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200/60 dark:border-white/10">
+                <CurrencySwitcherTrigger showName />
                 <button
                   onClick={handleRefresh}
                   title="Refresh Page"
@@ -165,7 +165,7 @@ export function Layout({ children, activeTab, onTabChange }: LayoutProps) {
                       : 'bg-slate-100/90 border-slate-200/80 text-slate-700 hover:text-emerald-700'
                   }`}
                 >
-                  <RefreshCw size={15} />
+                  <RefreshCw size={14} />
                 </button>
               </div>
             </div>

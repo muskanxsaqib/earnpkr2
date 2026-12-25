@@ -88,7 +88,7 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000);
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const ua = req.headers.get('user-agent') || '';
   const method = req.method;
@@ -132,7 +132,7 @@ export function middleware(req: NextRequest) {
     }
 
     // 3b. Block Automated Code Scrapers & Headless Rippers on APIs
-    if (pathname.startsWith('/api/')) {
+    if (pathname.startsWith('/api/') && process.env.NODE_ENV === 'production') {
       const isForbiddenScraper = FORBIDDEN_SCRAPERS.some((scraper) => uaLower.includes(scraper));
       if (isForbiddenScraper) {
         return new NextResponse(

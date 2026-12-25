@@ -54,7 +54,18 @@ export async function POST(req: Request) {
     const senderName = deposit.user_account_name || deposit.sender_name || 'Direct Deposit';
     const senderNumber = deposit.user_account_number || deposit.sender_account || 'N/A';
 
-    const { data: userPlan, error: upErr } = await serverAdminSupabase
+    let resolvedMethodId = deposit.platform_method_id || null;
+    if (!resolvedMethodId) {
+      const { data: fallbackPm } = await serverAdminSupabase
+        .from('payment_methods')
+        .select('id')
+        .neq('method_name', 'SYSTEM_SECURITY')
+        .limit(1)
+        .maybeSingle();
+      resolvedMethodId = fallbackPm?.id || null;
+    }
+
+    const { error: upErr } = await serverAdminSupabase
       .from('user_plans')
       .upsert({
         id: deposit_id,
@@ -67,18 +78,23 @@ export async function POST(req: Request) {
         sender_account_name: senderName,
         sender_account_number: senderNumber,
         receipt_image_url: receiptUrl,
-        admin_payment_method_id: deposit.platform_method_id || null,
+        admin_payment_method_id: resolvedMethodId,
       }, { onConflict: 'id' })
       .select()
       .single();
 
     if (upErr) {
       console.error('Error activating user plan:', upErr);
+      return NextResponse.json(
+        { ok: false, error: `Failed to activate user plan: ${upErr.message}` },
+        { status: 500 }
+      );
     }
 
-    // 4. Generate 30 daily reward rows (Day 1 instant at 0h; Day N at (N - 1) * 24h)
+    // 4. Generate daily reward rows (Day 1 instant at 0h; Day N at (N - 1) * 24h)
+    const totalDays = Math.max(1, Number(plan?.total_days || 30));
     const rewards = [];
-    for (let day = 1; day <= 30; day++) {
+    for (let day = 1; day <= totalDays; day++) {
       const availableAt = new Date(startDate.getTime() + (day - 1) * 24 * 60 * 60 * 1000).toISOString();
       rewards.push({
         user_plan_id: deposit_id,
@@ -90,9 +106,24 @@ export async function POST(req: Request) {
       });
     }
 
-    await serverAdminSupabase
+    const { error: rewardsErr } = await serverAdminSupabase
       .from('daily_rewards')
       .upsert(rewards, { onConflict: 'user_plan_id,day_number' });
+
+    if (rewardsErr) {
+      console.error('Error creating daily rewards:', rewardsErr);
+    }
+
+    // Notify user that plan is activated
+    const planLabel = plan?.name || `Plan #${plan?.plan_number || ''}`;
+    await serverAdminSupabase
+      .from('notifications')
+      .insert({
+        user_id: deposit.user_id,
+        title: 'Plan Activated! 🎉',
+        message: `Congratulations! Your plan "${planLabel}" is approved. Day 1 reward is unlocked now!`,
+        type: 'member_active',
+      });
 
     // 5. Credit Referrer Bonus if applicable
     const { data: userProfile } = await serverAdminSupabase

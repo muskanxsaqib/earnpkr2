@@ -20,16 +20,23 @@ try {
   // Ignore
 }
 
-const rawUrl = (nextUrl || viteUrl || process.env.SUPABASE_URL || DEFAULT_URL).trim();
-const rawAnonKey = (nextAnonKey || viteAnonKey || process.env.SUPABASE_ANON_KEY || DEFAULT_ANON_KEY).trim();
+const isPlaceholderVal = (val: string) =>
+  !val ||
+  val.includes('your-project') ||
+  val.includes('your-anon-key') ||
+  val.includes('placeholder');
+
+const rawUrlCandidate = (nextUrl || viteUrl || process.env.SUPABASE_URL || '').trim();
+const rawAnonCandidate = (nextAnonKey || viteAnonKey || process.env.SUPABASE_ANON_KEY || '').trim();
+
+const rawUrl = !isPlaceholderVal(rawUrlCandidate) ? rawUrlCandidate : DEFAULT_URL;
+const rawAnonKey = !isPlaceholderVal(rawAnonCandidate) ? rawAnonCandidate : DEFAULT_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(
   rawUrl &&
   rawAnonKey &&
-  rawUrl.trim() !== '' &&
-  rawAnonKey.trim() !== '' &&
-  !rawUrl.includes('your-project') &&
-  !rawUrl.includes('placeholder')
+  !isPlaceholderVal(rawUrl) &&
+  !isPlaceholderVal(rawAnonKey)
 );
 
 export function getSupabaseProjectRef(): string | null {
@@ -38,12 +45,8 @@ export function getSupabaseProjectRef(): string | null {
   return match ? match[1] : null;
 }
 
-const supabaseUrl = isSupabaseConfigured ? rawUrl : DEFAULT_URL;
-const supabaseAnonKey = isSupabaseConfigured ? rawAnonKey : DEFAULT_ANON_KEY;
-
-if (!isSupabaseConfigured) {
-  console.warn("⚠️ Supabase environment variables are missing or placeholder. Running in local preview mode. Please configure your .env file to enable full database and authentication features.");
-}
+const supabaseUrl = rawUrl;
+const supabaseAnonKey = rawAnonKey;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 

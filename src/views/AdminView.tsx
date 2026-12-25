@@ -325,6 +325,85 @@ export function AdminView() {
   const fetchData = async () => {
     setLoading(true);
     try {
+      // 0. Primary: Fetch all admin data via authenticated server endpoint (bypasses RLS)
+      try {
+        const adminToken = typeof window !== 'undefined' ? sessionStorage.getItem('admin_session_token') || '' : '';
+        const { data: authSessionData } = await supabase.auth.getSession();
+        const headers: Record<string, string> = {};
+        if (adminToken) headers['x-admin-token'] = adminToken;
+        if (authSessionData?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${authSessionData.session.access_token}`;
+        }
+
+        const apiRes = await fetch('/api/admin/data', {
+          method: 'GET',
+          headers,
+          cache: 'no-store',
+        });
+        const apiJson = await apiRes.json().catch(() => null);
+
+        if (apiRes.ok && apiJson?.ok && apiJson.data) {
+          const d = apiJson.data;
+          setUsers(d.users || []);
+          setUsersCount(d.usersCount ?? (d.users?.length || 0));
+          setPlans(d.plans || []);
+
+          const rawPayments = d.paymentMethods || [];
+          const normalizedPayments = rawPayments.map((pm: any) => ({
+            ...pm,
+            account_name: pm.account_name || pm.account_title || '',
+            account_title: pm.account_title || pm.account_name || '',
+          }));
+          setPaymentMethods(normalizedPayments.filter((pm: any) => pm.method_name !== 'SYSTEM_SECURITY'));
+
+          const secData = rawPayments.find((pm: any) => pm.method_name === 'SYSTEM_SECURITY');
+          if (secData) {
+            setSecUsername(secData.account_name);
+            setSecPassword(secData.account_number);
+            setNewSecUsernameInput(secData.account_name);
+          } else {
+            setNewSecUsernameInput('saqib');
+          }
+
+          setUserPlans(d.userPlans || []);
+          setPendingDeposits(d.pendingDeposits || []);
+          setAllDeposits(d.allDeposits || []);
+          setPendingWithdrawals(d.pendingWithdrawals || []);
+          setAllWithdrawals(d.allWithdrawals || []);
+          setAllRewards(d.allRewards || []);
+          setWeeklySalaries(d.weeklySalaries || []);
+          setReferralCollections(d.referralCollections || []);
+          setFeedbacks(d.feedbacks || []);
+          setAdminMessages(d.adminMessages || []);
+          setPageViews(d.pageViews || []);
+
+          if (Array.isArray(d.settings) && d.settings.length > 0) {
+            const settingsMap: any = {};
+            d.settings.forEach((s: any) => {
+              settingsMap[s.setting_key] = s.setting_value;
+            });
+            if (settingsMap.min_withdraw_amount && !settingsMap.min_withdrawal) {
+              settingsMap.min_withdrawal = settingsMap.min_withdraw_amount;
+            }
+            if (settingsMap.invite_share_message && !settingsMap.invite_share_template) {
+              settingsMap.invite_share_template = settingsMap.invite_share_message;
+            }
+            setAppSettings((prev: any) => ({ ...prev, ...settingsMap }));
+            if (settingsMap.referral_bonus) {
+              setSimReferralBonus(Number(settingsMap.referral_bonus) || 50);
+            }
+            if (settingsMap.base_member_plan_price) {
+              setSimBaseMemberPrice(Number(settingsMap.base_member_plan_price) || 250);
+            }
+          }
+
+          setLoading(false);
+          return;
+        }
+      } catch (apiErr) {
+        console.warn('Admin data API fallback to direct queries:', apiErr);
+      }
+
       // Fetch users
       const { data: usersData, count } = await supabase
         .from('profiles')
@@ -5060,7 +5139,17 @@ GROUP BY p.username;`
           )}
           {activeTab === 'deposits' && (
             <div className="space-y-6">
-              <h2 className="text-xl font-bold text-slate-800">Pending Deposit Requests</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xl font-bold text-slate-800">Pending Deposit Requests ({pendingDeposits.length})</h2>
+                <button
+                  type="button"
+                  onClick={() => fetchData()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-xs cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
               {pendingDeposits.length === 0 ? (
                 <div className="bg-white rounded-2xl p-8 text-center border border-slate-100 shadow-sm">
                   <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -5071,16 +5160,26 @@ GROUP BY p.username;`
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {pendingDeposits.map((req) => (
+                  {pendingDeposits.map((req) => {
+                    const receiptImg = req.screenshot_url || req.receipt_url || '';
+                    const planDisplay = req.plans?.plan_number
+                      ? `Plan #${req.plans.plan_number}${req.plans?.name ? ` • ${req.plans.name}` : ''}`
+                      : (req.plans?.name || (req.plan_id ? `Plan #${req.plan_id}` : 'Selected Plan'));
+                    const methodDisplay = req.payment_methods?.method_name
+                      ? `${req.payment_methods.method_name}${req.payment_methods.account_number ? ` (${req.payment_methods.account_number})` : ''}`
+                      : (req.method || 'Manual Wallet Transfer');
+                    const amountDisplay = Number(req.amount || req.plans?.plan_price || 0);
+
+                    return (
                     <div key={req.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-                      <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-                        <div>
-                          <p className="font-bold text-slate-800">{req.profiles?.username}</p>
-                          <p className="text-xs text-slate-500">{req.profiles?.email}</p>
+                      <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 truncate">{req.profiles?.username || 'Registered User'}</p>
+                          <p className="text-xs text-slate-500 truncate">{req.profiles?.email || req.user_id}</p>
                         </div>
-                        <div className="text-right">
+                        <div className="text-right shrink-0">
                           <p className="font-bold text-slate-500 uppercase text-xs">Plan Requested</p>
-                          <p className="font-bold text-emerald-600">Plan #{req.plans?.plan_number}</p>
+                          <p className="font-bold text-emerald-600">{planDisplay}</p>
                         </div>
                       </div>
                       
@@ -5088,27 +5187,39 @@ GROUP BY p.username;`
                         <div className="space-y-3 text-sm">
                           <div>
                             <span className="text-slate-500 block text-xs">Payment Method Used:</span>
-                            <span className="font-medium">{req.payment_methods?.method_name} ({req.payment_methods?.account_number})</span>
+                            <span className="font-medium text-slate-800">{methodDisplay}</span>
                           </div>
                           <div>
                             <span className="text-slate-500 block text-xs">Sender Name:</span>
-                            <span className="font-medium">{req.user_account_name}</span>
+                            <span className="font-medium text-slate-800">{req.user_account_name || 'N/A'}</span>
                           </div>
                           <div>
                             <span className="text-slate-500 block text-xs">Sender Account / TXN ID:</span>
-                            <span className="font-medium font-mono bg-slate-100 px-2 py-0.5 rounded break-all">{req.user_account_number}</span>
+                            <span className="font-medium font-mono bg-slate-100 text-slate-800 px-2 py-0.5 rounded break-all">{req.user_account_number || 'N/A'}</span>
                           </div>
                           <div>
                             <span className="text-slate-500 block text-xs">Amount Due:</span>
-                            <span className="font-bold">Rs. {req.plans?.plan_price}</span>
+                            <span className="font-bold text-slate-900">Rs. {amountDisplay.toLocaleString()}</span>
                           </div>
+                          {req.created_at && (
+                            <div>
+                              <span className="text-slate-500 block text-xs">Submitted At:</span>
+                              <span className="text-xs text-slate-600">{new Date(req.created_at).toLocaleString()}</span>
+                            </div>
+                          )}
                         </div>
                         
                         <div>
                           <span className="text-slate-500 block text-xs mb-2">Screenshot:</span>
-                          <a href={req.screenshot_url} target="_blank" rel="noreferrer" className="block w-full h-36 bg-slate-100 rounded-xl overflow-hidden border border-slate-200 hover:opacity-90 transition-opacity">
-                            <img src={req.screenshot_url} alt="Payment Receipt" className="w-full h-full object-cover" />
-                          </a>
+                          {receiptImg ? (
+                            <a href={receiptImg} target="_blank" rel="noreferrer" className="block w-full h-36 bg-slate-100 rounded-xl overflow-hidden border border-slate-200 hover:opacity-90 transition-opacity">
+                              <img src={receiptImg} alt="Payment Receipt" className="w-full h-full object-cover" />
+                            </a>
+                          ) : (
+                            <div className="w-full h-36 bg-slate-100 rounded-xl border border-slate-200 flex items-center justify-center text-xs text-slate-400">
+                              No screenshot attached
+                            </div>
+                          )}
                         </div>
                       </div>
                       
@@ -5127,7 +5238,8 @@ GROUP BY p.username;`
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

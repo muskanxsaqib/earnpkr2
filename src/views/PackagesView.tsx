@@ -188,8 +188,11 @@ export function PackagesView() {
     }
     try {
       setIsSubmitting(true);
-      const { data: userData, error: authError } = await supabase.auth.getUser();
-      if (authError || !userData?.user) throw new Error('Not authenticated');
+      const [{ data: userData, error: authError }, { data: sessionData }] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.auth.getSession(),
+      ]);
+      if (authError || !userData?.user) throw new Error('Not authenticated. Please log in again.');
 
       // Ensure user profile exists using secure profile resolver
       const profile = await fetchCurrentUserProfile();
@@ -203,83 +206,98 @@ export function PackagesView() {
       const selectedPlan = plans.find(p => p.id === selectedPlanId);
       if (!selectedPlan) throw new Error('Selected plan not found');
 
-      // 1. Plan Self-healing Check
-      let planDbId = selectedPlan.dbId;
-      if (planDbId) {
-        const { data: planCheck } = await supabase.from('plans').select('id').eq('id', planDbId).maybeSingle();
-        if (!planCheck) {
-          planDbId = null;
+      const token = sessionData?.session?.access_token || '';
+      const planNumberNum = selectedPlan.planNumber || parseInt(String(selectedPlanId).replace(/\D/g, ''), 10) || undefined;
+
+      // Primary: Submit via authenticated server API route (bypasses RLS/self-healing limits cleanly)
+      let submittedViaApi = false;
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const apiRes = await fetch('/api/deposits/submit', {
+          method: 'POST',
+          headers,
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            plan_id: selectedPlan.dbId || null,
+            plan_number: planNumberNum,
+            payment_method_id: selectedPaymentMethod.id || null,
+            payment_method_name: selectedPaymentMethod.name,
+            payment_method_account: selectedPaymentMethod.account,
+            payment_method_holder: selectedPaymentMethod.holder,
+            amount: selectedPlan.investAmount,
+            sender_method: senderMethod,
+            sender_name: senderName,
+            sender_account: senderAccount,
+            screenshot_url: imageUrl,
+          }),
+        });
+
+        const resJson = await apiRes.json().catch(() => null);
+        if (apiRes.ok && resJson?.ok) {
+          submittedViaApi = true;
+        } else if (apiRes.status >= 400 && apiRes.status < 500 && resJson?.error) {
+          throw new Error(resJson.error);
+        } else if (resJson?.error) {
+          console.warn('API /api/deposits/submit returned error, attempting client fallback:', resJson.error);
         }
+      } catch (apiErr: any) {
+        if (apiErr?.message && !apiErr.message.includes('fetch')) {
+          throw apiErr;
+        }
+        console.warn('Deposit API unreachable, falling back to direct client insert:', apiErr);
       }
 
-      if (!planDbId) {
-        const planNum = parseInt(selectedPlanId.replace('plan_', ''), 10);
-        const { data: pData } = await supabase.from('plans').select('id').eq('plan_number', planNum).maybeSingle();
-        if (pData) {
-          planDbId = pData.id;
-        } else {
-          // Fallback to any plan if table has them
-          const { data: fallbackPlansList } = await supabase.from('plans').select('id').limit(1);
-          if (fallbackPlansList && fallbackPlansList.length > 0) {
-            planDbId = fallbackPlansList[0].id;
+      if (!submittedViaApi) {
+        // Fallback: Direct Supabase client insert
+        let planDbId = selectedPlan.dbId;
+        if (planDbId) {
+          const { data: planCheck } = await supabase.from('plans').select('id').eq('id', planDbId).maybeSingle();
+          if (!planCheck) planDbId = null;
+        }
+
+        if (!planDbId) {
+          const planNum = parseInt(selectedPlanId.replace('plan_', ''), 10);
+          const { data: pData } = await supabase.from('plans').select('id').eq('plan_number', planNum).maybeSingle();
+          if (pData) {
+            planDbId = pData.id;
           } else {
-            throw new Error('Plan not found in database. Please contact support.');
+            const { data: fallbackPlansList } = await supabase.from('plans').select('id').limit(1);
+            if (fallbackPlansList && fallbackPlansList.length > 0) {
+              planDbId = fallbackPlansList[0].id;
+            } else {
+              throw new Error('Plan not found in database. Please contact support.');
+            }
           }
         }
-      }
 
-      // 2. Payment Method Self-healing Check
-      let paymentMethodDbId = selectedPaymentMethod.id;
-      const { data: pmCheck } = await supabase.from('payment_methods').select('id').eq('id', paymentMethodDbId).maybeSingle();
-      if (!pmCheck) {
-        // Fallback to active payment methods in DB
-        const { data: pmList } = await supabase.from('payment_methods').select('id').eq('is_active', true).limit(1);
-        if (pmList && pmList.length > 0) {
-          paymentMethodDbId = pmList[0].id;
-        } else {
-          // Dynamically create a payment method if empty
-          const pmPayload: any = {
-            method_name: selectedPaymentMethod.name,
-            account_number: selectedPaymentMethod.account,
-            is_active: true
-          };
-          pmPayload.account_title = selectedPaymentMethod.holder || 'Task Hub Earn';
-
-          let pmRes = await supabase.from('payment_methods').insert(pmPayload).select('id').maybeSingle();
-          let newPm = pmRes.data;
-          let pmInsertErr = pmRes.error;
-
-          if (pmInsertErr && (pmInsertErr.message?.includes('column "account_title" does not exist') || pmInsertErr.code === '42703')) {
-            delete pmPayload.account_title;
-            pmPayload.account_name = selectedPaymentMethod.holder || 'Task Hub Earn';
-            pmRes = await supabase.from('payment_methods').insert(pmPayload).select('id').maybeSingle();
-            newPm = pmRes.data;
-            pmInsertErr = pmRes.error;
-          }
-
-          if (newPm) {
-            paymentMethodDbId = newPm.id;
+        let paymentMethodDbId = selectedPaymentMethod.id;
+        const { data: pmCheck } = await supabase.from('payment_methods').select('id').eq('id', paymentMethodDbId).maybeSingle();
+        if (!pmCheck) {
+          const { data: pmList } = await supabase.from('payment_methods').select('id').eq('is_active', true).limit(1);
+          if (pmList && pmList.length > 0) {
+            paymentMethodDbId = pmList[0].id;
           } else {
-            throw new Error(`Payment method error: ${pmInsertErr?.message || 'Unknown'}`);
+            paymentMethodDbId = null;
           }
         }
+
+        const combinedSenderName = `${senderMethod} - ${senderName}`;
+        const { error: insertError } = await supabase.from('deposits').insert({
+          user_id: userData.user.id,
+          plan_id: planDbId,
+          platform_method_id: paymentMethodDbId,
+          amount: selectedPlan.investAmount,
+          method: selectedPaymentMethod.name || senderMethod,
+          user_account_name: combinedSenderName,
+          user_account_number: senderAccount,
+          screenshot_url: imageUrl,
+          status: 'pending'
+        });
+
+        if (insertError) throw insertError;
       }
-
-      const combinedSenderName = `${senderMethod} - ${senderName}`;
-
-      const { error: insertError } = await supabase.from('deposits').insert({
-        user_id: userData.user.id,
-        plan_id: planDbId,
-        platform_method_id: paymentMethodDbId,
-        amount: selectedPlan.investAmount,
-        method: selectedPaymentMethod.name || senderMethod,
-        user_account_name: combinedSenderName,
-        user_account_number: senderAccount,
-        screenshot_url: imageUrl,
-        status: 'pending'
-      });
-
-      if (insertError) throw insertError;
 
       // Broadcast the deposit insert so admin and other tabs update instantly
       await broadcastChange('deposits', 'insert', { user_id: userData.user.id });
@@ -1154,22 +1172,22 @@ export function PackagesView() {
                 {/* Card Body */}
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
-                    <div className="flex justify-between bg-slate-50 rounded-2xl py-3 px-4 mb-5 border border-slate-100 shadow-inner">
-                      <div className="text-center">
+                    <div className="grid grid-cols-3 gap-1 bg-slate-50 rounded-2xl py-3 px-2 mb-5 border border-slate-100 shadow-inner">
+                      <div className="text-center min-w-0 px-1">
                         <p className="text-[9px] uppercase text-slate-400 font-bold tracking-widest mb-0.5">Invest</p>
-                        <p className="font-bold text-sm text-slate-800">
+                        <p className="font-bold text-[11px] sm:text-xs text-slate-800 whitespace-nowrap">
                           {format(plan.investAmount)}
                         </p>
                       </div>
-                      <div className="text-center">
+                      <div className="text-center min-w-0 border-x border-slate-200/70 px-1">
                         <p className="text-[9px] uppercase text-slate-400 font-bold tracking-widest mb-0.5">Daily</p>
-                        <p className={`font-bold text-sm text-[#0F7A50]`}>
+                        <p className="font-bold text-[11px] sm:text-xs text-[#0F7A50] whitespace-nowrap">
                           {format(plan.dailyReturn)}
                         </p>
                       </div>
-                      <div className="text-center">
+                      <div className="text-center min-w-0 px-1">
                         <p className="text-[9px] uppercase text-slate-400 font-bold tracking-widest mb-0.5">Total</p>
-                        <p className="font-bold text-sm text-slate-800">
+                        <p className="font-bold text-[11px] sm:text-xs text-slate-800 whitespace-nowrap">
                           {format(totalRewardVal)}
                         </p>
                       </div>

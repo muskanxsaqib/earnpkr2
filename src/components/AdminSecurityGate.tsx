@@ -16,12 +16,16 @@ export function AdminSecurityGate({ onUnlock }: AdminSecurityGateProps) {
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Check if session storage already has unlock state for seamless navigation
+  // Check if session storage already has unlock state and a valid admin token for seamless navigation
   useEffect(() => {
     const isUnlocked = sessionStorage.getItem('admin_gate_unlocked') === 'true';
-    if (isUnlocked) {
+    const hasToken = Boolean(sessionStorage.getItem('admin_session_token'));
+    if (isUnlocked && hasToken) {
       onUnlock();
     } else {
+      if (isUnlocked && !hasToken) {
+        sessionStorage.removeItem('admin_gate_unlocked');
+      }
       setInitializing(false);
     }
   }, [onUnlock]);
